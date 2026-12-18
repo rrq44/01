@@ -2,8 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>PON口平均收发光功率统计工具</title>
-  <!-- [CDN 离线失效] 页脚写着“本地离线版”，但断网或内网防火墙拦截 cdnjs 时直接白屏/报 XLSX is not defined -->
+  <title>PON口统计工具</title>
+  <!-- 页脚写着“本地离线版”，但断网或内网防火墙拦截 cdnjs 时直接白屏/报 XLSX is not defined -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <style>
@@ -41,7 +41,7 @@
 </head>
 <body>
 
-  <h1>PON口平均收发光功率统计工具</h1>
+  <h1>PON口统计工具</h1>
   <div class="sub-title">
     
   </div>
@@ -54,7 +54,7 @@
     <table style="margin-bottom: 0;">
       <tr>
         <td style="width: 50%; vertical-align: top; border: none; background: transparent; padding-left: 0;">
-          <b>（1）1:2 分光器资源明细表</b> (单文件 .xlsx/.xls/.csv)<br>
+          <b>（1）分光器资源明细表</b> (单文件 .xlsx/.xls/.csv)<br>
           <div id="splitterDropzone" class="upload-box" style="margin-top: 4px;">
             <input type="file" id="splitterInput" accept=".xlsx,.xls,.csv">
             <div style="font-size: 11px; color: #666; margin-top: 4px;">
