@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>PON口平均收发光功率统计工具</title>
+  <!-- [CDN 离线失效] 页脚写着“本地离线版”，但断网或内网防火墙拦截 cdnjs 时直接白屏/报 XLSX is not defined -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    body {
+      font-family: "SimSun", "宋体", Arial, sans-serif;
+      font-size: 13px;
+      background-color: #f0f0f0;
+      color: #000000;
+      margin: 15px;
+    }
+    h1 { font-size: 18px; margin: 0 0 5px 0; }
+    .sub-title { font-size: 12px; color: #555; margin-bottom: 12px; border-bottom: 2px solid #888; padding-bottom: 8px; }
+    fieldset { border: 1px solid #999; background-color: #fff; padding: 10px; margin-bottom: 12px; }
+    legend { font-weight: bold; font-size: 13px; padding: 0 4px; }
+    .upload-box { border: 1px dashed #666; background-color: #fafafa; padding: 10px; margin-bottom: 8px; }
+    .upload-box.dragover { background-color: #ffffcc; border-color: #000; }
+    .file-item { border: 1px solid #ccc; background: #f9f9f9; padding: 6px; margin-top: 6px; }
+    button, select, input[type="text"] { font-family: inherit; font-size: 12px; }
+    button { padding: 3px 10px; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; background-color: #fff; font-size: 12px; }
+    th, td { border: 1px solid #999; padding: 4px 6px; text-align: left; white-space: nowrap; }
+    th { background-color: #e0e0e0; }
+    tr:nth-child(even) td { background-color: #f7f7f7; }
+    .hidden { display: none; }
+    .status-bar { background-color: #ffffe0; border: 1px solid #c0c000; padding: 5px 8px; margin-bottom: 10px; font-size: 12px; }
+    .tab-active { font-weight: bold; background-color: #d0d0d0; }
+    .kpi-table td { text-align: center; font-weight: bold; }
+    .table-wrap { overflow-x: auto; margin-top: 8px; }
+    .footer { margin-top: 15px; font-size: 11px; color: #666; text-align: center; border-top: 1px solid #ccc; padding-top: 8px; }
+    .map-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+    .map-item { border: 1px solid #ddd; padding: 4px 6px; background: #fafafa; }
+    .ok-text { color: green; font-weight: bold; }
+    .no-text { color: #888; }
+  </style>
+</head>
+<body>
+
+  <h1>PON口平均收发光功率统计工具</h1>
+  <div class="sub-title">
+    
+  </div>
+
+  <div id="statusBar" class="status-bar hidden"></div>
+
+  <!-- 第一步：文件上传 -->
+  <fieldset>
+    <legend>1. 上传表格文件</legend>
+    <table style="margin-bottom: 0;">
+      <tr>
+        <td style="width: 50%; vertical-align: top; border: none; background: transparent; padding-left: 0;">
+          <b>（1）1:2 分光器资源明细表</b> (单文件 .xlsx/.xls/.csv)<br>
+          <div id="splitterDropzone" class="upload-box" style="margin-top: 4px;">
+            <input type="file" id="splitterInput" accept=".xlsx,.xls,.csv">
+            <div style="font-size: 11px; color: #666; margin-top: 4px;">
+              可拖拽至此。
+            </div>
+          </div>
+
+          <div id="splitterFileInfo" class="file-item hidden">
+            <div>
+              <b id="splitterFileName"></b>
+              <button id="removeSplitterBtn" style="margin-left: 8px; color: red;">移除</button>
+            </div>
+            <div id="splitterRowCount" style="font-size: 11px; color: #555; margin: 3px 0;"></div>
+            <label>工作表(Sheet): 
+              <select id="splitterSheetSelect"></select>
+            </label>
+          </div>
+        </td>
+
+        <td style="width: 50%; vertical-align: top; border: none; background: transparent; padding-right: 0;">
+          <b>（2）ONU 光功率导出表</b> (可多选，中兴/华为/烽火)<br>
+          <div id="onuDropzone" class="upload-box" style="margin-top: 4px;">
+            <input type="file" id="onuInput" accept=".xlsx,.xls,.csv" multiple>
+            <div style="font-size: 11px; color: #666; margin-top: 4px;">
+              可拖拽多个文件至此。
+            </div>
+          </div>
+
+          <div id="onuFilesList" style="max-height: 160px; overflow-y: auto;"></div>
+        </td>
+      </tr>
+    </table>
+  </fieldset>
+
+  <!-- 第二步：设置与计算 -->
+  <fieldset>
+    <legend>2. 统计选项与字段映射</legend>
+    <div>
+      <button id="toggleMappingBtn">展开/折叠 字段映射设置</button>
+      &nbsp;&nbsp;
+      <label>
+        <input type="checkbox" id="onlyOnlineToggle">
+        仅统计在线 ONU (状态含“在线”或“online”)
+      </label>
+      &nbsp;&nbsp;&nbsp;&nbsp;
+      <button id="calculateBtn" disabled style="font-weight: bold; padding: 4px 16px;">开始统计计算</button>
+    </div>
+
+    <div id="mappingPanel" class="hidden" style="margin-top: 10px; border-top: 1px dashed #ccc; padding-top: 8px;">
+      <div style="font-size: 11px; color: #444; margin-bottom: 6px;">
+        注：已按常见列名自动匹配，如识别有误请手动在下拉框修改。
+      </div>
+      <div id="splitterMappingBox" class="hidden" style="margin-bottom: 10px;">
+        <b>分光器表字段：</b>
+        <div id="splitterMappingGrid" class="map-grid"></div>
+      </div>
+      <div id="onuMappingsContainer"></div>
+    </div>
+  </fieldset>
+
+  <!-- 第三步：统计结果 -->
+  <fieldset id="resultSection" class="hidden">
+    <legend>3. 统计结果</legend>
+
+    <table class="kpi-table" style="margin-bottom: 10px;">
+      <tr>
+        <th>分光器总记录数</th>
+        <th>已匹配 PON 口数</th>
+        <th>匹配率</th>
+        <th>参与统计 ONU 总数</th>
+        <th>整体平均接收光功率(dBm)</th>
+      </tr>
+      <tr>
+        <td id="kpiSplitterTotal">0</td>
+        <td id="kpiMatched" class="ok-text">0</td>
+        <td id="kpiMatchRate">0%</td>
+        <td id="kpiOnuTotal">0</td>
+        <td id="kpiAvgRx">--</td>
+      </tr>
+    </table>
+
+    <div style="margin-bottom: 6px;">
+      <button data-tab="summary" class="tab-btn tab-active">PON口光功率汇总</button>
+      <button data-tab="allOnu" class="tab-btn">ONU全量PON口统计</button>
+      &nbsp;&nbsp;|&nbsp;&nbsp;
+      搜索: <input id="searchInput" type="text" placeholder="IP / pon_key / 设备名" style="width: 180px;">
+      <select id="statusFilter">
+        <option value="all">全部状态</option>
+        <option value="matched">已匹配</option>
+        <option value="unmatched">未匹配</option>
+      </select>
+      &nbsp;&nbsp;
+      <button id="exportBtn" style="font-weight: bold;">导出 Excel (.xlsx)</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead id="tableHead"></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 12px;">
+      <div id="paginationInfo">显示 0 - 0 条，共 0 条</div>
+      <div>
+        <button id="prevPageBtn">上一页</button>
+        <span id="pageIndicator" style="margin: 0 6px;">1 / 1</span>
+        <button id="nextPageBtn">下一页</button>
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="footer">
+    C
+  </div>
+
+  <script>
+    const SPLITTER_ALIASES = {
+      ip: { label: 'OLT管理IP *', aliases: ['OLT管理IP', '网元IP', 'OLT IP', 'IP', '管理IP'] },
+      slot: { label: '槽位 *', aliases: ['槽位', '框/槽', 'Slot', 'slot'] },
+      port: { label: '端口 *', aliases: ['直连1:2分光器端口号', '端口号', '端口', 'PON口', 'Port', 'port'] }
+    };
+
+    const ONU_ALIASES = {
+      ip: { label: '网元IP *', aliases: ['网元IP', 'OLT管理IP', 'OLT IP', 'IP', '管理IP'] },
+      slot: { label: '槽位 *', aliases: ['槽位', 'Slot', 'slot', '框/槽'] },
+      port: { label: '端口 *', aliases: ['端口', 'PON口', 'Port', 'port', '端口号'] },
+      status: { label: '运行状态', aliases: ['运行状态', '状态', 'Status', '在线状态'] },
+      rx: { label: '接收光功率(dBm)', aliases: ['接收光功率(dBm)', '接收光功率', '收光功率', 'Rx', 'RX', 'ONU接收光功率'] },
+      tx: { label: '发送光功率(dBm)', aliases: ['发送光功率(dBm)', '发送光功率', '发光功率', 'Tx', 'TX', 'ONU发送光功率'] },
+      oltRx: { label: 'OLT侧接收光功率(dBm)', aliases: ['OLT侧接收光功率(dBm)', 'OLT侧接收光功率', '上行光功率', 'OLT接收光功率'] },
+      sn: { label: 'MAC/SN', aliases: ['MAC/SN', 'SN', 'MAC', 'ONU SN', '序列号'] }
+    };
+
+    const state = {
+      splitter: null,
+      onuFiles: [],
+      resultSummary: [],
+      resultAllOnu: [],
+      activeTab: 'summary',
+      currentPage: 1,
+      pageSize: 50,
+      filteredRows: []
+    };
+
+    let toastTimer = null;
+    function showToast(message, type = 'info') {
+      const bar = document.getElementById('statusBar');
+      bar.classList.remove('hidden');
+      const prefix = type === 'error' ? '[错误] ' : (type === 'warning' ? '[提示] ' : (type === 'success' ? '[完成] ' : '[信息] '));
+      bar.textContent = prefix + message;
+      bar.style.backgroundColor = type === 'error' ? '#ffe0e0' : (type === 'success' ? '#e0ffe0' : '#ffffe0');
+      bar.style.borderColor = type === 'error' ? '#cc0000' : (type === 'success' ? '#009900' : '#c0c000');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { bar.classList.add('hidden'); }, 4500);
+    }
+
+    // [大文件 OOM + 正则误删数据]
+    // 1) 上传十几 MB 以上（5万~10万行+）的 .xlsx 时，解压+正则+重新打包会导致内存翻倍、标签页假死或崩溃；
+    //          2) 若 XML 中 <autoFilter> 畸形缺少闭合标签，正则 [\s\S]*?<\/autoFilter> 可能跨段吞掉后面工作表内容。
+    async function readWorkbookSafely(file) {
+      const buffer = await file.arrayBuffer();
+      const lowerName = file.name.toLowerCase();
+
+      if (lowerName.endsWith('.xlsx')) {
+        try {
+          const zip = await JSZip.loadAsync(buffer);
+          const xmlFiles = Object.keys(zip.files).filter(
+            name => name.startsWith('xl/worksheets/sheet') && name.endsWith('.xml')
+          );
+          for (const xmlPath of xmlFiles) {
+            let text = await zip.file(xmlPath).async('string');
+            text = text.replace(/<autoFilter[^>]*>[\s\S]*?<\/autoFilter>/gi, '');
+            text = text.replace(/<autoFilter[^/]*\/?>/gi, '');
+            zip.file(xmlPath, text);
+          }
+          const cleanedBuffer = await zip.generateAsync({ type: 'arraybuffer' });
+          return XLSX.read(cleanedBuffer, { type: 'array' });
+        } catch (err) {
+          console.warn('JSZip 预清理失败，回退为直接解析:', err);
+          return XLSX.read(buffer, { type: 'array' });
+        }
+      } else {
+        return XLSX.read(buffer, { type: 'array' });
+      }
+    }
+
+    function autoMatchHeader(headers, aliases) {
+      for (const alias of aliases) {
+        const found = headers.find(h => String(h).trim() === alias);
+        if (found) return found;
+      }
+      for (const alias of aliases) {
+        const lower = alias.toLowerCase();
+        const found = headers.find(h => String(h).trim().toLowerCase().includes(lower));
+        if (found) return found;
+      }
+      return '';
+    }
+
+    //  强制以第 1 行为表头 + 纵向合并单元格漏数]
+    // 触发条件：1) 网管导出的 Excel 第 1 行是“导出时间/标题/空行”，真正的表头在第 2、3 行时，headers 全变成 __EMPTY；
+    //          2) 槽位或端口使用合并单元格时，仅首行有值，其余行变为空字符串。
+    function parseSheetToJson(workbook, sheetName) {
+      const ws = workbook.Sheets[sheetName];
+      if (!ws) return { rows: [], headers: [] };
+      const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+      const headers = rows.length > 0 ? Object.keys(rows[0]) : [];
+      return { rows, headers };
+    }
+
+    //  pon_key 格式碰撞 & 脏数据静默归类]
+    // 触发条件：1) 分光器表写 "01" 或 "1/1/01"，ONU 表写 "1" 或 "1/1/1"，直接字符串拼接导致漏匹配；
+    //          2) IP/槽位/端口均为空的异常行，会全部被拼成 "__"，归入同一个假 PON 口拉偏统计。
+    function makePonKey(ip, slot, port) {
+      return `${String(ip ?? '').trim()}_${String(slot ?? '').trim()}_${String(port ?? '').trim()}`;
+    }
+
+    //  异常光功率值未过滤 + parseFloat 宽松解析]
+    // 触发条件：1) 无光/离线设备网管常导为 0 或 -99 或 -40，这里全部会被当成合法数值拉偏平均光功率；
+    //          2) 字符串 "-18.5dBm" 会被 parseFloat 静默截断为 -18.5，全角负号 "－18.5" 会变成 NaN。
+    function toValidNumber(val) {
+      if (val === null || val === undefined || val === '') return NaN;
+      const s = String(val).trim();
+      if (s === '--' || s === '/' || s.toUpperCase() === 'N/A' || s === '-') return NaN;
+      const num = parseFloat(s);
+      return Number.isFinite(num) ? num : NaN;
+    }
+
+    function formatNum(val, decimals = 3) {
+      return (val !== null && val !== undefined && Number.isFinite(val))
+        ? val.toFixed(decimals)
+        : '--';
+    }
+
+    function isOnlineStatus(val) {
+      if (val === null || val === undefined) return false;
+      const s = String(val).trim().toLowerCase();
+      return s.includes('在线') || s.includes('online');
+    }
+
+    function setupDropzone(el, onFiles) {
+      ['dragenter', 'dragover'].forEach(evt => {
+        el.addEventListener(evt, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.classList.add('dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach(evt => {
+        el.addEventListener(evt, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.classList.remove('dragover');
+        });
+      });
+      el.addEventListener('drop', e => {
+        if (e.dataTransfer.files.length) onFiles(Array.from(e.dataTransfer.files));
+      });
+    }
+
+    setupDropzone(document.getElementById('splitterDropzone'), files => handleSplitterFile(files[0]));
+    document.getElementById('splitterInput').addEventListener('change', e => {
+      if (e.target.files.length) handleSplitterFile(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    setupDropzone(document.getElementById('onuDropzone'), files => handleOnuFiles(files));
+    document.getElementById('onuInput').addEventListener('change', e => {
+      if (e.target.files.length) handleOnuFiles(Array.from(e.target.files));
+      e.target.value = '';
+    });
+
+    async function handleSplitterFile(file) {
+      try {
+        showToast(`正在解析分光器表: ${file.name}...`, 'info');
+        const workbook = await readWorkbookSafely(file);
+        const sheetNames = workbook.SheetNames;
+        const defaultSheet = sheetNames.includes('分光器明细') ? '分光器明细' : sheetNames[0];
+        const { rows, headers } = parseSheetToJson(workbook, defaultSheet);
+
+        const mapping = {};
+        for (const [key, cfg] of Object.entries(SPLITTER_ALIASES)) {
+          mapping[key] = autoMatchHeader(headers, cfg.aliases);
+        }
+
+        state.splitter = { fileName: file.name, workbook, sheetName: defaultSheet, rows, headers, mapping };
+        renderSplitterUI();
+        renderMappingPanel();
+        updateCalculateBtn();
+        showToast(`分光器表加载成功，共 ${rows.length} 条记录`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast(`解析分光器表失败：${err.message}`, 'error');
+      }
+    }
+
+    async function handleOnuFiles(files) {
+      for (const file of files) {
+        try {
+          showToast(`正在解析 ONU 表: ${file.name}...`, 'info');
+          const workbook = await readWorkbookSafely(file);
+          const sheetNames = workbook.SheetNames;
+          const defaultSheet = sheetNames.includes('全量') ? '全量' : sheetNames[0];
+          const { rows, headers } = parseSheetToJson(workbook, defaultSheet);
+
+          const mapping = {};
+          for (const [key, cfg] of Object.entries(ONU_ALIASES)) {
+            mapping[key] = autoMatchHeader(headers, cfg.aliases);
+          }
+
+          state.onuFiles.push({
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            fileName: file.name,
+            workbook,
+            sheetName: defaultSheet,
+            rows,
+            headers,
+            mapping
+          });
+          showToast(`已添加 ${file.name}（${rows.length} 条）`, 'success');
+        } catch (err) {
+          console.error(err);
+          showToast(`解析 ${file.name} 失败：${err.message}`, 'error');
+        }
+      }
+      renderOnuFilesUI();
+      renderMappingPanel();
+      updateCalculateBtn();
+    }
+
+    function renderSplitterUI() {
+      const infoBox = document.getElementById('splitterFileInfo');
+      if (!state.splitter) {
+        infoBox.classList.add('hidden');
+        return;
+      }
+      infoBox.classList.remove('hidden');
+      document.getElementById('splitterFileName').textContent = state.splitter.fileName;
+      document.getElementById('splitterRowCount').textContent = `当前 Sheet 共 ${state.splitter.rows.length} 行，识别到 ${state.splitter.headers.length} 列`;
+
+      const select = document.getElementById('splitterSheetSelect');
+      // : innerHTML 未转义]
+      // 触发条件：Sheet 名或文件名包含 < > " ' 等字符时，会导致下拉框/表格 DOM 错位或 XSS 注入。
+      select.innerHTML = state.splitter.workbook.SheetNames.map(
+        name => `<option value="${name}" ${name === state.splitter.sheetName ? 'selected' : ''}>${name}</option>`
+      ).join('');
+    }
+
+    document.getElementById('splitterSheetSelect').addEventListener('change', e => {
+      if (!state.splitter) return;
+      const newSheet = e.target.value;
+      const { rows, headers } = parseSheetToJson(state.splitter.workbook, newSheet);
+      const mapping = {};
+      for (const [key, cfg] of Object.entries(SPLITTER_ALIASES)) {
+        mapping[key] = autoMatchHeader(headers, cfg.aliases);
+      }
+      state.splitter.sheetName = newSheet;
+      state.splitter.rows = rows;
+      state.splitter.headers = headers;
+      state.splitter.mapping = mapping;
+      renderSplitterUI();
+      renderMappingPanel();
+    });
+
+    document.getElementById('removeSplitterBtn').addEventListener('click', () => {
+      state.splitter = null;
+      renderSplitterUI();
+      renderMappingPanel();
+      updateCalculateBtn();
+    });
+
+    function renderOnuFilesUI() {
+      const list = document.getElementById('onuFilesList');
+      if (state.onuFiles.length === 0) {
+        list.innerHTML = '';
+        return;
+      }
+      //   文件名、Sheet 名直接拼入 innerHTML
+      list.innerHTML = state.onuFiles.map(f => `
+        <div class="file-item">
+          <div>
+            <b>${f.fileName}</b> (${f.rows.length}行 / ${f.headers.length}列)
+            <button data-remove-onu="${f.id}" style="margin-left: 6px; color: red;">移除</button>
+          </div>
+          <div style="margin-top: 3px;">
+            <label>工作表:
+              <select data-sheet-onu="${f.id}">
+                ${f.workbook.SheetNames.map(s => `<option value="${s}" ${s === f.sheetName ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+        </div>
+      `).join('');
+
+      list.querySelectorAll('[data-remove-onu]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.onuFiles = state.onuFiles.filter(item => item.id !== btn.dataset.removeOnu);
+          renderOnuFilesUI();
+          renderMappingPanel();
+          updateCalculateBtn();
+        });
+      });
+      list.querySelectorAll('[data-sheet-onu]').forEach(sel => {
+        sel.addEventListener('change', () => {
+          const item = state.onuFiles.find(x => x.id === sel.dataset.sheetOnu);
+          if (!item) return;
+          const { rows, headers } = parseSheetToJson(item.workbook, sel.value);
+          item.sheetName = sel.value;
+          item.rows = rows;
+          item.headers = headers;
+          for (const [key, cfg] of Object.entries(ONU_ALIASES)) {
+            item.mapping[key] = autoMatchHeader(headers, cfg.aliases);
+          }
+          renderOnuFilesUI();
+          renderMappingPanel();
+        });
+      });
+    }
+
+    function renderMappingPanel() {
+      const splBox = document.getElementById('splitterMappingBox');
+      const splGrid = document.getElementById('splitterMappingGrid');
+      if (state.splitter) {
+        splBox.classList.remove('hidden');
+        splGrid.innerHTML = Object.entries(SPLITTER_ALIASES).map(([key, cfg]) => `
+          <div class="map-item">
+            <label>${cfg.label}: 
+              <select data-spl-map="${key}">
+                <option value="">-- 未选择 --</option>
+                ${state.splitter.headers.map(h => `<option value="${h}" ${state.splitter.mapping[key] === h ? 'selected' : ''}>${h}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+        `).join('');
+        splGrid.querySelectorAll('[data-spl-map]').forEach(sel => {
+          sel.addEventListener('change', () => {
+            state.splitter.mapping[sel.dataset.splMap] = sel.value;
+          });
+        });
+      } else {
+        splBox.classList.add('hidden');
+      }
+
+      const onuContainer = document.getElementById('onuMappingsContainer');
+      if (state.onuFiles.length === 0) {
+        onuContainer.innerHTML = '';
+        return;
+      }
+      onuContainer.innerHTML = state.onuFiles.map(f => `
+        <div style="margin-top: 8px; padding-top: 6px; border-top: 1px dotted #ccc;">
+          <b>ONU 表：${f.fileName}</b>
+          <div class="map-grid">
+            ${Object.entries(ONU_ALIASES).map(([key, cfg]) => `
+              <div class="map-item">
+                <label>${cfg.label}: 
+                  <select data-onu-map-id="${f.id}" data-onu-map-key="${key}">
+                    <option value="">-- 未选择 --</option>
+                    ${f.headers.map(h => `<option value="${h}" ${f.mapping[key] === h ? 'selected' : ''}>${h}</option>`).join('')}
+                  </select>
+                </label>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+
+      onuContainer.querySelectorAll('[data-onu-map-id]').forEach(sel => {
+        sel.addEventListener('change', () => {
+          const item = state.onuFiles.find(x => x.id === sel.dataset.onuMapId);
+          if (item) item.mapping[sel.dataset.onuMapKey] = sel.value;
+        });
+      });
+    }
+
+    function updateCalculateBtn() {
+      document.getElementById('calculateBtn').disabled = state.onuFiles.length === 0;
+    }
+
+    document.getElementById('toggleMappingBtn').addEventListener('click', () => {
+      document.getElementById('mappingPanel').classList.toggle('hidden');
+    });
+
+    document.getElementById('calculateBtn').addEventListener('click', () => {
+      if (state.onuFiles.length === 0) {
+        showToast('请先上传至少一个 ONU 光功率导出表', 'warning');
+        return;
+      }
+
+      const onlyOnline = document.getElementById('onlyOnlineToggle').checked;
+      const ponMap = new Map();
+      let totalOnuRecordsUsed = 0;
+
+      for (const f of state.onuFiles) {
+        const m = f.mapping;
+        if (!m.ip || !m.slot || !m.port) {
+          showToast(`文件「${f.fileName}」缺少 IP/槽位/端口映射，请在字段映射设置中补充`, 'error');
+          return;
+        }
+        for (const row of f.rows) {
+          const statusVal = m.status ? row[m.status] : '';
+          const online = isOnlineStatus(statusVal);
+          if (onlyOnline && !online) continue;
+
+          const key = makePonKey(row[m.ip], row[m.slot], row[m.port]);
+          if (!ponMap.has(key)) {
+            ponMap.set(key, {
+              pon_key: key,
+              ip: String(row[m.ip] ?? '').trim(),
+              slot: String(row[m.slot] ?? '').trim(),
+              port: String(row[m.port] ?? '').trim(),
+              total: 0,
+              online: 0,
+              rxSum: 0, rxCnt: 0,
+              txSum: 0, txCnt: 0,
+              oltRxSum: 0, oltRxCnt: 0
+            });
+          }
+          const agg = ponMap.get(key);
+          agg.total += 1;
+          if (online) agg.online += 1;
+          totalOnuRecordsUsed += 1;
+
+          const rx = m.rx ? toValidNumber(row[m.rx]) : NaN;
+          if (Number.isFinite(rx)) { agg.rxSum += rx; agg.rxCnt += 1; }
+
+          const tx = m.tx ? toValidNumber(row[m.tx]) : NaN;
+          if (Number.isFinite(tx)) { agg.txSum += tx; agg.txCnt += 1; }
+
+          const oltRx = m.oltRx ? toValidNumber(row[m.oltRx]) : NaN;
+          if (Number.isFinite(oltRx)) { agg.oltRxSum += oltRx; agg.oltRxCnt += 1; }
+        }
+      }
+
+      state.resultAllOnu = Array.from(ponMap.values()).map(agg => ({
+        pon_key: agg.pon_key,
+        '网元IP': agg.ip,
+        '槽位': agg.slot,
+        '端口': agg.port,
+        'ONU总记录数': agg.total,
+        '在线ONU数': agg.online,
+        '平均接收光功率(dBm)': agg.rxCnt ? Number((agg.rxSum / agg.rxCnt).toFixed(3)) : null,
+        '平均发送光功率(dBm)': agg.txCnt ? Number((agg.txSum / agg.txCnt).toFixed(3)) : null,
+        '平均OLT侧接收光功率(dBm)': agg.oltRxCnt ? Number((agg.oltRxSum / agg.oltRxCnt).toFixed(3)) : null
+      }));
+
+      let matchedCount = 0;
+      if (state.splitter) {
+        const sm = state.splitter.mapping;
+        if (!sm.ip || !sm.slot || !sm.port) {
+          showToast('分光器表缺少 IP/槽位/端口映射，请在字段映射设置中补充', 'error');
+          return;
+        }
+        state.resultSummary = state.splitter.rows.map(row => {
+          const key = makePonKey(row[sm.ip], row[sm.slot], row[sm.port]);
+          const agg = ponMap.get(key);
+          const matched = Boolean(agg);
+          if (matched) matchedCount += 1;
+          return {
+            ...row,
+            pon_key: key,
+            'ONU总记录数': matched ? agg.total : null,
+            '在线ONU数': matched ? agg.online : null,
+            '平均接收光功率(dBm)': (matched && agg.rxCnt) ? Number((agg.rxSum / agg.rxCnt).toFixed(3)) : null,
+            '平均发送光功率(dBm)': (matched && agg.txCnt) ? Number((agg.txSum / agg.txCnt).toFixed(3)) : null,
+            '平均OLT侧接收光功率(dBm)': (matched && agg.oltRxCnt) ? Number((agg.oltRxSum / agg.oltRxCnt).toFixed(3)) : null,
+            '匹配状态': matched ? '已匹配' : '未匹配'
+          };
+        });
+      } else {
+        state.resultSummary = [];
+      }
+
+      const splTotal = state.splitter ? state.splitter.rows.length : 0;
+      document.getElementById('kpiSplitterTotal').textContent = splTotal;
+      document.getElementById('kpiMatched').textContent = matchedCount;
+      document.getElementById('kpiMatchRate').textContent = splTotal > 0 ? `${((matchedCount / splTotal) * 100).toFixed(1)}%` : '--';
+      document.getElementById('kpiOnuTotal').textContent = totalOnuRecordsUsed;
+
+      let globalRxSum = 0, globalRxCnt = 0;
+      for (const agg of ponMap.values()) {
+        globalRxSum += agg.rxSum;
+        globalRxCnt += agg.rxCnt;
+      }
+      document.getElementById('kpiAvgRx').textContent = globalRxCnt
+        ? `${(globalRxSum / globalRxCnt).toFixed(3)} dBm`
+        : '--';
+
+      state.activeTab = state.splitter ? 'summary' : 'allOnu';
+      updateTabButtons();
+      document.getElementById('resultSection').classList.remove('hidden');
+      state.currentPage = 1;
+      applyFiltersAndRenderTable();
+      showToast('统计计算完成！', 'success');
+    });
+
+    function updateTabButtons() {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        if (btn.dataset.tab === state.activeTab) btn.classList.add('tab-active');
+        else btn.classList.remove('tab-active');
+      });
+      document.getElementById('statusFilter').style.display = state.activeTab === 'summary' ? 'inline-block' : 'none';
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeTab = btn.dataset.tab;
+        state.currentPage = 1;
+        updateTabButtons();
+        applyFiltersAndRenderTable();
+      });
+    });
+
+    document.getElementById('searchInput').addEventListener('input', () => {
+      state.currentPage = 1;
+      applyFiltersAndRenderTable();
+    });
+
+    document.getElementById('statusFilter').addEventListener('change', () => {
+      state.currentPage = 1;
+      applyFiltersAndRenderTable();
+    });
+
+    function applyFiltersAndRenderTable() {
+      const source = state.activeTab === 'summary' ? state.resultSummary : state.resultAllOnu;
+      const keyword = document.getElementById('searchInput').value.trim().toLowerCase();
+      const status = document.getElementById('statusFilter').value;
+
+      state.filteredRows = source.filter(row => {
+        if (state.activeTab === 'summary') {
+          if (status === 'matched' && row['匹配状态'] !== '已匹配') return false;
+          if (status === 'unmatched' && row['匹配状态'] !== '未匹配') return false;
+        }
+        if (keyword) {
+          return Object.values(row).some(v => String(v ?? '').toLowerCase().includes(keyword));
+        }
+        return true;
+      });
+
+      const total = state.filteredRows.length;
+      const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
+      if (state.currentPage > totalPages) state.currentPage = totalPages;
+
+      const start = (state.currentPage - 1) * state.pageSize;
+      const end = Math.min(start + state.pageSize, total);
+      const pageRows = state.filteredRows.slice(start, end);
+
+      const thead = document.getElementById('tableHead');
+      const tbody = document.getElementById('tableBody');
+
+      const displayCols = state.activeTab === 'summary'
+        ? ['pon_key', '匹配状态', 'ONU总记录数', '在线ONU数', '平均接收光功率(dBm)', '平均发送光功率(dBm)', '平均OLT侧接收光功率(dBm)']
+        : ['pon_key', '网元IP', '槽位', '端口', 'ONU总记录数', '在线ONU数', '平均接收光功率(dBm)', '平均发送光功率(dBm)', '平均OLT侧接收光功率(dBm)'];
+
+      thead.innerHTML = `<tr>${displayCols.map(c => `<th>${c}</th>`).join('')}</tr>`;
+
+      if (pageRows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="${displayCols.length}" style="text-align: center; color: #777; padding: 15px;">暂无符合条件的数据</td></tr>`;
+      } else {
+        // [埋坑6 延续] 单元格内容 val 未转义直接拼接 innerHTML
+        tbody.innerHTML = pageRows.map(row => {
+          return `<tr>${displayCols.map(col => {
+            const val = row[col];
+            if (col === '匹配状态') {
+              return val === '已匹配'
+                ? `<td class="ok-text">已匹配</td>`
+                : `<td class="no-text">未匹配</td>`;
+            }
+            if (col.includes('光功率')) {
+              return `<td>${formatNum(val, 3)}</td>`;
+            }
+            return `<td>${val ?? '--'}</td>`;
+          }).join('')}</tr>`;
+        }).join('');
+      }
+
+      document.getElementById('paginationInfo').textContent = total > 0
+        ? `显示 ${start + 1} - ${end} 条，共 ${total} 条`
+        : '显示 0 - 0 条，共 0 条';
+      document.getElementById('pageIndicator').textContent = `${state.currentPage} / ${totalPages}`;
+      document.getElementById('prevPageBtn').disabled = state.currentPage <= 1;
+      document.getElementById('nextPageBtn').disabled = state.currentPage >= totalPages;
+    }
+
+    document.getElementById('prevPageBtn').addEventListener('click', () => {
+      if (state.currentPage > 1) { state.currentPage--; applyFiltersAndRenderTable(); }
+    });
+    document.getElementById('nextPageBtn').addEventListener('click', () => {
+      const totalPages = Math.max(1, Math.ceil(state.filteredRows.length / state.pageSize));
+      if (state.currentPage < totalPages) { state.currentPage++; applyFiltersAndRenderTable(); }
+    });
+
+    //  导出口径与当前筛选条件不一致]
+    // 触发条件：用户先在页面上用搜索框或“已匹配/未匹配”筛选了表格，点导出时却直接导出了全量的 resultSummary / resultAllOnu。
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      if (state.resultAllOnu.length === 0 && state.resultSummary.length === 0) {
+        showToast('没有可导出的数据', 'warning');
+        return;
+      }
+      const wb = XLSX.utils.book_new();
+      if (state.resultSummary.length > 0) {
+        const wsSummary = XLSX.utils.json_to_sheet(state.resultSummary);
+        XLSX.utils.book_append_sheet(wb, wsSummary, 'PON口光功率汇总');
+      }
+      if (state.resultAllOnu.length > 0) {
+        const wsAll = XLSX.utils.json_to_sheet(state.resultAllOnu);
+        XLSX.utils.book_append_sheet(wb, wsAll, 'ONU全量PON口统计');
+      }
+      //  UTC 时区日期偏移]
+      // 触发条件：北京时间早上 00:00 ~ 07:59 导出时，toISOString() 取的是 UTC 时间，文件名日期会变成昨天。
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      XLSX.writeFile(wb, `PON口平均收发光功率统计_${dateStr}.xlsx`);
+      showToast('汇总 Excel 已生成并开始下载', 'success');
+    });
+  </script>
+</body>
+</html>
